@@ -16,17 +16,16 @@ Simple full-stack mini clinical system with:
 
 1. Go to backend:
    - `cd backend`
-2. Copy env file:
-   - copy `.env.example` to `.env`
-3. Create PostgreSQL database:
+
+2. Create PostgreSQL database:
    - `CREATE DATABASE clinic_mini_system;`
-4. Install dependencies:
+3. Install dependencies:
    - `npm install`
-5. Configure backend `.env`:
+4. Configure backend `.env`:
    - `DATABASE_URL=postgresql://postgres:postgres@localhost:5432/clinic_mini_system`
    - `ADMIN_EMAIL=admin@clinic.com`
    - `ADMIN_PASSWORD=Admin@12345`
-6. Run backend:
+5. Run backend:
    - `npm run dev`
 
 Backend runs on `http://localhost:4000`.
@@ -48,11 +47,10 @@ Default admin login comes from backend `.env`:
 
 1. Go to frontend:
    - `cd frontend`
-2. Copy env file:
-   - copy `.env.local.example` to `.env.local`
-3. Install dependencies:
+
+2. Install dependencies:
    - `npm install`
-4. Run frontend:
+3. Run frontend:
    - `npm run dev`
 
 Frontend runs on `http://localhost:3000`.
