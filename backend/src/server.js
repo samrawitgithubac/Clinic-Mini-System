@@ -150,6 +150,30 @@ async function initDatabase() {
   }
 }
 
+app.get("/", async (_req, res) => {
+  let database = "unknown";
+  try {
+    await pool.query("SELECT 1");
+    database = "connected";
+  } catch (_error) {
+    database = "disconnected";
+  }
+
+  return res.json({
+    name: "Clinic Mini System API",
+    status: "running",
+    database,
+    healthCheck: "/api/health",
+    note: "This is the backend API only. Deploy the Next.js frontend separately and set NEXT_PUBLIC_API_URL to this host + /api",
+    endpoints: {
+      health: "GET /api/health",
+      signup: "POST /api/auth/signup",
+      login: "POST /api/auth/login",
+      appointments: "GET /api/appointments (auth required)",
+    },
+  });
+});
+
 app.get("/api/health", async (_req, res) => {
   try {
     await pool.query("SELECT 1");
