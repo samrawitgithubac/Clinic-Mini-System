@@ -121,6 +121,12 @@ export default function LoginPage() {
               </div>
             </div>
 
+            <p style={{ textAlign: "right", margin: "0.25rem 0 0.75rem" }}>
+              <Link href="/forgot-password" style={{ fontSize: "0.88rem", color: "var(--color-primary)" }}>
+                Forgot password?
+              </Link>
+            </p>
+
             {error ? <p className="error" style={{ fontSize: "0.9rem" }}>{error}</p> : null}
 
             <button

@@ -34,6 +34,8 @@ Backend runs on `http://localhost:4000`.
 
 - `POST /api/auth/signup` (patient signup)
 - `POST /api/auth/login` (patient/admin login)
+- `POST /api/auth/forgot-password` (send reset link email)
+- `POST /api/auth/reset-password` (set new password with token)
 - `GET /api/appointments` (JWT required)
 - `POST /api/appointments` (patient only)
 - `PATCH /api/appointments/:id/status` (admin only)
@@ -58,6 +60,8 @@ Frontend runs on `http://localhost:3000`.
 ## Pages
 
 - `/login`
+- `/forgot-password`
+- `/reset-password`
 - `/appointments`
 - `/appointments/new`
 - `/signup`
