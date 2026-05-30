@@ -68,6 +68,14 @@ function requireRole(role) {
   };
 }
 
+async function migrateAppointmentsTable() {
+  await pool.query(`
+    ALTER TABLE appointments
+    ADD COLUMN IF NOT EXISTS rejection_comment TEXT;
+  `);
+  console.log("Database ready: appointments.rejection_comment column verified.");
+}
+
 async function initDatabase() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS users (
@@ -91,10 +99,13 @@ async function initDatabase() {
       reason TEXT NOT NULL,
       notes TEXT,
       status VARCHAR(20) NOT NULL CHECK (status IN ('pending', 'accepted', 'rejected', 'completed')) DEFAULT 'pending',
+      rejection_comment TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
   `);
+
+  await migrateAppointmentsTable();
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS medical_records (
@@ -330,19 +341,35 @@ app.patch(
   requireRole("admin"),
   async (req, res) => {
     const appointmentId = Number(req.params.id);
-    const { status } = req.body;
+    const { status, rejectionComment } = req.body;
     if (!allowedStatuses.includes(status)) {
       return res.status(400).json({
         message: `status must be one of: ${allowedStatuses.join(", ")}`,
       });
     }
 
+    if (status === "rejected") {
+      const comment = rejectionComment ? String(rejectionComment).trim() : "";
+      if (!comment) {
+        return res.status(400).json({
+          message: "A rejection comment is required when rejecting an appointment.",
+        });
+      }
+    }
+
+    const commentValue =
+      status === "rejected" && rejectionComment
+        ? String(rejectionComment).trim()
+        : null;
+
     const result = await pool.query(
       `UPDATE appointments
-      SET status = $1, updated_at = NOW()
-      WHERE id = $2
+      SET status = $1,
+          rejection_comment = $2,
+          updated_at = NOW()
+      WHERE id = $3
       RETURNING *`,
-      [status, appointmentId]
+      [status, commentValue, appointmentId]
     );
     if (result.rowCount === 0) {
       return res.status(404).json({ message: "Appointment not found." });

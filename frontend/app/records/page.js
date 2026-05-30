@@ -3,8 +3,9 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiRequest } from "../../lib/api";
-import { clearSession, getStoredToken, getStoredUser } from "../../lib/auth";
-import AppNav from "../components/AppNav";
+import { getStoredToken, getStoredUser, logout } from "../../lib/auth";
+import DashboardShell from "../components/DashboardShell";
+import { HeartIcon, TempIcon, BPIcon } from "../components/Icons";
 
 export default function RecordsPage() {
   const router = useRouter();
@@ -34,6 +35,9 @@ export default function RecordsPage() {
       }
     } catch (err) {
       setError(err.message);
+      if (err.message.toLowerCase().includes("unauthorized")) {
+        logout(router);
+      }
     } finally {
       setLoading(false);
     }
@@ -71,38 +75,39 @@ export default function RecordsPage() {
   }
 
   return (
-    <main className="container">
-      <div className="page-header">
-        <div>
-          <p className="kicker">Clinical Module</p>
-          <h1>Medical Records</h1>
-          <p className="muted">Patient history, vitals, and diagnosis notes.</p>
-        </div>
-        <button
-          className="btn secondary"
-          onClick={() => {
-            clearSession();
-            router.push("/login");
-          }}
-        >
-          Logout
-        </button>
+    <DashboardShell user={user}>
+      {/* Page Description */}
+      <div style={{ marginBottom: "2.5rem" }}>
+        <p className="kicker" style={{ fontSize: "0.85rem", marginBottom: "0.25rem" }}>
+          Clinical Module
+        </p>
+        <h1 style={{ fontSize: "2rem", marginBottom: "0.5rem" }}>Medical Histories</h1>
+        <p className="muted" style={{ fontSize: "0.95rem" }}>
+          Browse diagnosis logs, doctor consultations transcripts, and vitals check statistics.
+        </p>
       </div>
-      <AppNav role={user?.role} />
 
+      {error ? (
+        <div className="hint-box" style={{ borderColor: "var(--color-danger)", marginBottom: "1.5rem" }}>
+          <p className="error">{error}</p>
+        </div>
+      ) : null}
+
+      {/* Admin record writing panel */}
       {user?.role === "admin" ? (
-        <form className="card" onSubmit={submitRecord}>
-          <p className="form-section-title">Create Clinical Record</p>
-          <div className="form-grid">
+        <form className="card" onSubmit={submitRecord} style={{ padding: "2rem", marginBottom: "2.5rem" }}>
+          <p className="form-section-title">Log New Clinical Record Entry</p>
+          
+          <div className="form-grid" style={{ marginBottom: "1.25rem" }}>
             <div className="form-group">
-              <label>Patient</label>
+              <label>Select Patient Profile</label>
               <select
                 className="input"
                 value={form.patientId}
                 onChange={(e) => setForm({ ...form, patientId: e.target.value })}
                 required
               >
-                <option value="">Select patient</option>
+                <option value="">Choose registered patient</option>
                 {patients.map((patient) => (
                   <option key={patient.id} value={patient.id}>
                     {patient.full_name} ({patient.email})
@@ -110,24 +115,28 @@ export default function RecordsPage() {
                 ))}
               </select>
             </div>
+            
             <div className="form-group">
-              <label>Diagnosis</label>
+              <label>Diagnosis Title</label>
               <input
                 className="input"
                 value={form.diagnosis}
                 onChange={(e) => setForm({ ...form, diagnosis: e.target.value })}
+                placeholder="e.g. Acute Rhinitis, Stage I Hypertension"
                 required
               />
             </div>
+            
             <div className="form-group">
-              <label>Blood Pressure</label>
+              <label>Blood Pressure (BP)</label>
               <input
                 className="input"
                 value={form.bloodPressure}
                 onChange={(e) => setForm({ ...form, bloodPressure: e.target.value })}
-                placeholder="120/80"
+                placeholder="e.g. 120/80 mmHg"
               />
             </div>
+            
             <div className="form-group">
               <label>Heart Rate (bpm)</label>
               <input
@@ -135,52 +144,135 @@ export default function RecordsPage() {
                 type="number"
                 value={form.heartRate}
                 onChange={(e) => setForm({ ...form, heartRate: e.target.value })}
+                placeholder="e.g. 72"
               />
             </div>
-            <div className="form-group">
-              <label>Temperature (C)</label>
+            
+            <div className="form-group" style={{ gridColumn: "1 / -1" }}>
+              <label>Body Temperature (°C)</label>
               <input
                 className="input"
                 type="number"
                 step="0.1"
                 value={form.temperature}
                 onChange={(e) => setForm({ ...form, temperature: e.target.value })}
+                placeholder="e.g. 36.8"
+                style={{ maxWidth: "calc(50% - 0.625rem)" }}
               />
             </div>
           </div>
-          <div className="form-group">
-            <label>Clinical Notes</label>
+
+          <div className="form-group" style={{ marginBottom: "1.5rem" }}>
+            <label>Clinician Assessment Notes & Prescription Summary</label>
             <textarea
               className="textarea"
               value={form.clinicalNotes}
               onChange={(e) => setForm({ ...form, clinicalNotes: e.target.value })}
+              placeholder="Record detailed observations, instructions, and diagnostics assessments here..."
             />
           </div>
-          <button className="btn" type="submit">
-            Save Record
+
+          <button className="btn" type="submit" style={{ minWidth: "150px" }}>
+            Save Patient Record
           </button>
         </form>
       ) : null}
 
-      {loading ? <p>Loading records...</p> : null}
-      {error ? <p className="error">{error}</p> : null}
+      {/* Records Entries Listing */}
+      <h2 style={{ fontSize: "1.25rem", fontWeight: "700", marginBottom: "1.25rem" }}>
+        Past Records ({records.length})
+      </h2>
 
-      {records.map((record) => (
-        <article className="card" key={record.id}>
-          <div className="row">
-            <strong>{record.patient_name}</strong>
-            <span className="muted">{new Date(record.created_at).toLocaleString()}</span>
+      {loading ? (
+        <div style={{ padding: "2rem", textAlign: "center" }}>
+          <p className="muted">Retrieving patient medical charts...</p>
+        </div>
+      ) : null}
+
+      {!loading && records.length === 0 ? (
+        <div className="hint-box" style={{ textAlign: "center", padding: "2.5rem 1.5rem" }}>
+          <p className="muted">No historical medical records compiled on file.</p>
+        </div>
+      ) : null}
+
+      {!loading && records.map((record) => (
+        <article className="card" key={record.id} style={{ borderLeft: "4px solid var(--color-info)" }}>
+          <div className="row spread" style={{ marginBottom: "0.75rem" }}>
+            <div>
+              <strong style={{ fontSize: "1.1rem", color: "var(--text-main)" }}>
+                {user?.role === "admin" ? `Patient: ${record.patient_name}` : `Diagnosis: ${record.diagnosis}`}
+              </strong>
+              {user?.role === "admin" ? (
+                <p className="muted" style={{ fontSize: "0.825rem" }}>
+                  Diagnosis: {record.diagnosis}
+                </p>
+              ) : null}
+            </div>
+            <span className="muted" style={{ fontSize: "0.85rem" }}>
+              {new Date(record.created_at).toLocaleDateString(undefined, {
+                year: "numeric",
+                month: "short",
+                day: "numeric",
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+            </span>
           </div>
-          <div className="appointment-grid">
-            <p>Diagnosis: {record.diagnosis}</p>
-            <p>Blood Pressure: {record.blood_pressure || "N/A"}</p>
-            <p>Heart Rate: {record.heart_rate || "N/A"}</p>
-            <p>Temperature: {record.temperature || "N/A"}</p>
+
+          {/* Vitals Badges Panel */}
+          <div className="vitals-strip">
+            {record.blood_pressure ? (
+              <span className="vital-badge bp">
+                <BPIcon size={14} />
+                <span>BP: {record.blood_pressure}</span>
+              </span>
+            ) : null}
+            
+            {record.heart_rate ? (
+              <span className="vital-badge pulse">
+                <HeartIcon size={14} />
+                <span>Pulse: {record.heart_rate} bpm</span>
+              </span>
+            ) : null}
+            
+            {record.temperature ? (
+              <span className="vital-badge temp">
+                <TempIcon size={14} />
+                <span>Temp: {record.temperature}°C</span>
+              </span>
+            ) : null}
+
+            {!record.blood_pressure && !record.heart_rate && !record.temperature ? (
+              <span className="muted" style={{ fontSize: "0.825rem" }}>No physical vitals logged</span>
+            ) : null}
           </div>
-          {record.clinical_notes ? <p>Notes: {record.clinical_notes}</p> : null}
-          <p className="muted">Added by: {record.clinician_name}</p>
+
+          {record.clinical_notes ? (
+            <div
+              style={{
+                marginTop: "1rem",
+                padding: "1rem",
+                backgroundColor: "var(--bg-app)",
+                borderRadius: "8px",
+                border: "1px solid var(--border-color)",
+              }}
+            >
+              <span style={{ fontSize: "0.78rem", fontWeight: "700", color: "var(--text-muted)", display: "block", textTransform: "uppercase", marginBottom: "0.25rem" }}>
+                Assessment Observations:
+              </span>
+              <p style={{ fontSize: "0.92rem", color: "var(--text-main)", margin: 0, whiteSpace: "pre-line" }}>
+                {record.clinical_notes}
+              </p>
+            </div>
+          ) : null}
+
+          <div style={{ marginTop: "1rem", textAlign: "right" }}>
+            <p className="muted" style={{ fontSize: "0.8rem", fontStyle: "italic" }}>
+              Registered by: Dr. {record.clinician_name}
+            </p>
+          </div>
         </article>
       ))}
-    </main>
+    </DashboardShell>
   );
 }

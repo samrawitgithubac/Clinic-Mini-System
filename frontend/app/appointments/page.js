@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiRequest } from "../../lib/api";
-import { clearSession, getStoredToken, getStoredUser } from "../../lib/auth";
-import AppNav from "../components/AppNav";
+import { getStoredToken, getStoredUser, logout } from "../../lib/auth";
+import DashboardShell from "../components/DashboardShell";
+import { CalendarIcon, ClockIcon, PhoneIcon } from "../components/Icons";
 
 const statuses = ["all", "pending", "accepted", "rejected", "completed"];
 
@@ -17,6 +18,12 @@ export default function AppointmentListPage() {
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState("all");
   const [updatingId, setUpdatingId] = useState(null);
+  const [rejectModal, setRejectModal] = useState({
+    open: false,
+    appointmentId: null,
+    patientName: "",
+    comment: "",
+  });
   const [summary, setSummary] = useState({
     appointments: { total: 0, pending: 0, accepted: 0, rejected: 0, completed: 0 },
     medicalRecords: 0,
@@ -38,8 +45,7 @@ export default function AppointmentListPage() {
     } catch (err) {
       setError(err.message);
       if (err.message.toLowerCase().includes("unauthorized")) {
-        clearSession();
-        router.push("/login");
+        logout(router);
       }
     } finally {
       setLoading(false);
@@ -57,17 +63,16 @@ export default function AppointmentListPage() {
     loadAppointments();
   }, [router]);
 
-  function handleLogout() {
-    clearSession();
-    router.push("/login");
-  }
-
-  async function handleStatusChange(appointmentId, status) {
+  async function handleStatusChange(appointmentId, status, rejectionComment) {
     setUpdatingId(appointmentId);
     try {
+      const body = { status };
+      if (status === "rejected") {
+        body.rejectionComment = rejectionComment;
+      }
       await apiRequest(`/appointments/${appointmentId}/status`, {
         method: "PATCH",
-        body: JSON.stringify({ status }),
+        body: JSON.stringify(body),
       });
       loadAppointments();
     } catch (err) {
@@ -77,48 +82,82 @@ export default function AppointmentListPage() {
     }
   }
 
-  return (
-    <main className="container">
-      <div className="page-header">
-        <div>
-          <p className="kicker">{user?.role === "admin" ? "Admin Panel" : "Patient Portal"}</p>
-          <h1>Mini Clinical Dashboard</h1>
-          <p className="muted">
-            Welcome back, {user?.full_name || "User"} ({user?.role || "patient"}).
-          </p>
-        </div>
-        <div className="row">
-          {user?.role === "patient" ? (
-            <Link className="btn" href="/appointments/new">
-              Create Appointment
-            </Link>
-          ) : null}
-          <button className="btn secondary" onClick={handleLogout}>
-            Logout
-          </button>
-        </div>
-      </div>
-      <AppNav role={user?.role} />
+  function openRejectModal(appointment) {
+    setRejectModal({
+      open: true,
+      appointmentId: appointment.id,
+      patientName: appointment.patient_full_name || appointment.patient_name,
+      comment: "",
+    });
+  }
 
+  function closeRejectModal() {
+    setRejectModal({
+      open: false,
+      appointmentId: null,
+      patientName: "",
+      comment: "",
+    });
+  }
+
+  async function confirmReject() {
+    const comment = rejectModal.comment.trim();
+    if (!comment) {
+      setError("Please enter a rejection comment for the patient.");
+      return;
+    }
+    const id = rejectModal.appointmentId;
+    setUpdatingId(id);
+    setError("");
+    try {
+      await apiRequest(`/appointments/${id}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: "rejected", rejectionComment: comment }),
+      });
+      closeRejectModal();
+      loadAppointments();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setUpdatingId(null);
+    }
+  }
+
+  return (
+    <DashboardShell user={user}>
+      {/* Welcome Banner */}
+      <div style={{ marginBottom: "2rem" }}>
+        <p className="kicker" style={{ fontSize: "0.85rem", marginBottom: "0.25rem" }}>
+          Overview Panel
+        </p>
+        <h1 style={{ fontSize: "2rem", marginBottom: "0.5rem" }}>
+          Welcome back, {user?.full_name || "User"}
+        </h1>
+        <p className="muted" style={{ fontSize: "0.95rem" }}>
+          You are signed in as an {user?.role === "admin" ? "Administrator clinician" : "onboarded Patient"}.
+        </p>
+      </div>
+
+      {/* Summary Vitals / Stats Cards */}
       <section className="stats-grid">
         <article className="stat-card">
-          <p>Total</p>
+          <p>Total Consults</p>
           <strong>{summary.appointments.total}</strong>
         </article>
         <article className="stat-card">
-          <p>Pending</p>
+          <p>Pending Review</p>
           <strong>{summary.appointments.pending}</strong>
         </article>
         <article className="stat-card">
-          <p>Accepted</p>
+          <p>Accepted Visits</p>
           <strong>{summary.appointments.accepted}</strong>
         </article>
         <article className="stat-card">
-          <p>Rejected</p>
+          <p>Rejected Requests</p>
           <strong>{summary.appointments.rejected}</strong>
         </article>
         <article className="stat-card">
-          <p>Completed</p>
+          <p>Completed Visits</p>
           <strong>{summary.appointments.completed}</strong>
         </article>
         <article className="stat-card">
@@ -131,63 +170,269 @@ export default function AppointmentListPage() {
         </article>
       </section>
 
+      {/* Filters Area */}
       <section className="filters">
-        <select
-          className="input"
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-        >
-          {statuses.map((status) => (
-            <option key={status} value={status}>
-              {status}
-            </option>
-          ))}
-        </select>
-        <button
-          className="btn secondary"
-          onClick={() => loadAppointments(statusFilter)}
-        >
-          Apply
-        </button>
+        <div style={{ display: "flex", gap: "0.75rem", alignItems: "center", width: "100%", flexWrap: "wrap" }}>
+          <span style={{ fontSize: "0.9rem", fontWeight: "700", color: "var(--text-main)" }}>
+            Filter Appointments:
+          </span>
+          <select
+            className="input"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            style={{ maxWidth: "200px" }}
+          >
+            {statuses.map((status) => (
+              <option key={status} value={status}>
+                {status.charAt(0).toUpperCase() + status.slice(1)}
+              </option>
+            ))}
+          </select>
+          <button
+            className="btn secondary"
+            onClick={() => loadAppointments(statusFilter)}
+            style={{ padding: "0.62rem 1.25rem" }}
+          >
+            Apply Filter
+          </button>
+        </div>
       </section>
 
-      {loading ? <p>Loading appointments...</p> : null}
-      {error ? <p className="error">{error}</p> : null}
-
-      {!loading && appointments.length === 0 ? (
-        <p>No appointments yet.</p>
+      {/* Content Area */}
+      {loading ? (
+        <div style={{ padding: "2rem", textAlign: "center" }}>
+          <p className="muted">Refreshing schedule lists...</p>
+        </div>
       ) : null}
 
-      {appointments.map((appointment) => (
-        <article className="card" key={appointment.id}>
-          <div className="row">
-            <strong>{appointment.patient_name}</strong>
-            <span className={`badge ${appointment.status}`}>{appointment.status}</span>
-          </div>
-          <div className="appointment-grid">
-            {user?.role === "admin" ? <p>Patient Email: {appointment.patient_email}</p> : <p />}
-            <p>Doctor: {appointment.doctor_name}</p>
-            <p>Date: {new Date(appointment.appointment_date).toLocaleString()}</p>
-            <p>Reason: {appointment.reason}</p>
-            {appointment.phone_number ? <p>Phone: {appointment.phone_number}</p> : <p />}
-          </div>
-          {appointment.notes ? <p style={{ marginTop: "0.55rem" }}>Notes: {appointment.notes}</p> : null}
-          {user?.role === "admin" ? (
-            <div className="row actions">
-              {["accepted", "rejected", "completed"].map((status) => (
-                <button
-                  key={status}
-                  className="btn tiny"
-                  disabled={updatingId === appointment.id || appointment.status === status}
-                  onClick={() => handleStatusChange(appointment.id, status)}
-                >
-                  {status}
-                </button>
-              ))}
-            </div>
+      {error ? (
+        <div className="hint-box" style={{ borderColor: "var(--color-danger)" }}>
+          <p className="error">{error}</p>
+        </div>
+      ) : null}
+
+      {!loading && appointments.length === 0 ? (
+        <div className="hint-box" style={{ textAlign: "center", padding: "3rem 1.5rem" }}>
+          <p className="muted" style={{ fontSize: "1.05rem", fontWeight: "500" }}>
+            No appointments found matching this status query.
+          </p>
+          {user?.role === "patient" ? (
+            <Link className="btn" href="/appointments/new" style={{ marginTop: "1rem" }}>
+              Request Your First Appointment
+            </Link>
           ) : null}
-        </article>
-      ))}
-    </main>
+        </div>
+      ) : null}
+
+      {!loading &&
+      user?.role === "patient" &&
+      appointments.some((a) => a.status === "rejected") ? (
+        <div className="patient-rejection-alert">
+          <strong>Appointment rejected</strong>
+          <p>
+            One or more of your requests were not approved. Read the clinic message below on each
+            rejected card for the reason.
+          </p>
+        </div>
+      ) : null}
+
+      {!loading && appointments.map((appointment) => {
+        const appointmentDate = new Date(appointment.appointment_date);
+        const isPatientRejected =
+          user?.role === "patient" && appointment.status === "rejected";
+        return (
+          <article
+            className={`card ${isPatientRejected ? "card-rejected-patient" : ""}`}
+            key={appointment.id}
+          >
+            <div className="row spread" style={{ marginBottom: "1rem" }}>
+              <div>
+                <h3 style={{ fontSize: "1.1rem", fontWeight: "700", color: "var(--text-main)" }}>
+                  {user?.role === "admin" ? (
+                    <span>Patient: {appointment.patient_full_name}</span>
+                  ) : (
+                    <span>Doctor: {appointment.doctor_name}</span>
+                  )}
+                </h3>
+                {user?.role === "admin" ? (
+                  <p className="muted" style={{ fontSize: "0.8rem", marginTop: "0.15rem" }}>
+                    Requesting Doctor: {appointment.doctor_name}
+                  </p>
+                ) : null}
+              </div>
+              <span className={`badge ${appointment.status}`}>{appointment.status}</span>
+            </div>
+
+            {isPatientRejected ? (
+              <div className="rejection-notice patient-rejection-notice">
+                <span className="rejection-label">Why your appointment was rejected</span>
+                <p>
+                  {appointment.rejection_comment?.trim() ||
+                    "The clinic did not leave a written reason. Please contact the clinic for details."}
+                </p>
+              </div>
+            ) : null}
+
+            <div className="appointment-grid">
+              <p>
+                <CalendarIcon size={16} style={{ color: "var(--color-primary)" }} />
+                <span>
+                  <span className="label">Date: </span>
+                  {appointmentDate.toLocaleDateString(undefined, {
+                    weekday: "short",
+                    year: "numeric",
+                    month: "short",
+                    day: "numeric",
+                  })}
+                </span>
+              </p>
+              <p>
+                <ClockIcon size={16} style={{ color: "var(--color-primary)" }} />
+                <span>
+                  <span className="label">Time: </span>
+                  {appointmentDate.toLocaleTimeString(undefined, {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </span>
+              </p>
+              <p style={{ gridColumn: "1 / -1" }}>
+                <span className="label" style={{ fontWeight: "600", marginRight: "0.5rem" }}>
+                  Reason:
+                </span>
+                {appointment.reason}
+              </p>
+              {appointment.phone_number ? (
+                <p>
+                  <PhoneIcon size={16} style={{ color: "var(--color-primary)" }} />
+                  <span>
+                    <span className="label">Phone: </span>
+                    {appointment.phone_number}
+                  </span>
+                </p>
+              ) : null}
+              {user?.role === "admin" ? (
+                <p>
+                  <span className="label">Email: </span>
+                  {appointment.patient_email}
+                </p>
+              ) : null}
+            </div>
+
+            {appointment.notes ? (
+              <div
+                style={{
+                  marginTop: "1rem",
+                  padding: "0.85rem 1rem",
+                  backgroundColor: "var(--bg-app)",
+                  borderRadius: "8px",
+                  borderLeft: "3px solid var(--border-color-dark)",
+                }}
+              >
+                <span
+                  style={{
+                    fontSize: "0.78rem",
+                    fontWeight: "700",
+                    color: "var(--text-muted)",
+                    display: "block",
+                    textTransform: "uppercase",
+                    letterSpacing: "0.04em",
+                    marginBottom: "0.25rem",
+                  }}
+                >
+                  Notes from Patient:
+                </span>
+                <p style={{ fontSize: "0.9rem", color: "var(--text-main)", margin: 0 }}>
+                  {appointment.notes}
+                </p>
+              </div>
+            ) : null}
+
+            {user?.role === "admin" &&
+            appointment.status === "rejected" &&
+            appointment.rejection_comment ? (
+              <div className="rejection-notice">
+                <span className="rejection-label">
+                  Your rejection comment (visible to patient)
+                </span>
+                <p>{appointment.rejection_comment}</p>
+              </div>
+            ) : null}
+
+            {user?.role === "admin" ? (
+              <div className="actions">
+                <span style={{ fontSize: "0.825rem", fontWeight: "700", color: "var(--text-muted)", display: "flex", alignItems: "center", marginRight: "0.5rem" }}>
+                  Action Status:
+                </span>
+                {["accepted", "completed"].map((status) => (
+                  <button
+                    key={status}
+                    className={`btn tiny ${status === "accepted" ? "ghost" : "secondary"}`}
+                    disabled={updatingId === appointment.id || appointment.status === status}
+                    onClick={() => handleStatusChange(appointment.id, status)}
+                    style={{ textTransform: "capitalize" }}
+                  >
+                    {status}
+                  </button>
+                ))}
+                <button
+                  className="btn tiny danger"
+                  disabled={updatingId === appointment.id || appointment.status === "rejected"}
+                  onClick={() => openRejectModal(appointment)}
+                  style={{ textTransform: "capitalize" }}
+                >
+                  rejected
+                </button>
+              </div>
+            ) : null}
+          </article>
+        );
+      })}
+
+      {rejectModal.open ? (
+        <div className="modal-overlay" onClick={closeRejectModal}>
+          <div
+            className="modal-card"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="reject-modal-title"
+          >
+            <h3 id="reject-modal-title">Reject appointment</h3>
+            <p className="muted" style={{ marginBottom: "1rem" }}>
+              Add a comment for{" "}
+              <strong>{rejectModal.patientName}</strong>. The patient will see this on their
+              appointments list.
+            </p>
+            <div className="form-group">
+              <label>Rejection comment</label>
+              <textarea
+                className="textarea"
+                value={rejectModal.comment}
+                onChange={(e) =>
+                  setRejectModal((prev) => ({ ...prev, comment: e.target.value }))
+                }
+                placeholder="e.g. Doctor unavailable at this time. Please choose another date."
+                required
+                autoFocus
+              />
+            </div>
+            <div className="row" style={{ justifyContent: "flex-end", marginTop: "1rem" }}>
+              <button type="button" className="btn secondary" onClick={closeRejectModal}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn danger"
+                disabled={!rejectModal.comment.trim() || updatingId === rejectModal.appointmentId}
+                onClick={confirmReject}
+              >
+                {updatingId === rejectModal.appointmentId ? "Rejecting..." : "Confirm reject"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </DashboardShell>
   );
 }

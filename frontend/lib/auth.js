@@ -15,6 +15,18 @@ export function clearSession() {
   localStorage.removeItem("user");
 }
 
+/** Clear session and redirect to login (use from dashboard logout buttons). */
+export function logout(router) {
+  clearSession();
+  if (router) {
+    router.replace("/login");
+    return;
+  }
+  if (typeof window !== "undefined") {
+    window.location.href = "/login";
+  }
+}
+
 export function saveSession(token, user) {
   if (typeof window === "undefined") return;
   localStorage.setItem("token", token);
